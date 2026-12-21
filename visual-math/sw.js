@@ -1,13 +1,21 @@
-const version='atlas-math-v1.0.0';
-const files=['./','./index.html','./app.js','./cards.js','./math.js','./terms.js','./manifest.webmanifest','./atlas.png'];
+const version='atlas-math-v2.0.0';
+const files=['./','./index.html','./app.js','./cards.js','./math.js','./terms.js','./upper.js','./adaptive.js','./manifest.webmanifest','./atlas.png'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(version);
  await cache.addAll(files.map(f=>new Request(new URL(f,self.registration.scope),{cache:'reload'})));
  await self.skipWaiting()
 })()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
- for(const k of await caches.keys())if(k.startsWith('atlas-math-v')&&k!==version)await caches.delete(k);
- await self.clients.claim()
+ const old=(await caches.keys()).filter(k=>k.startsWith('atlas-math-v')&&k!==version);
+ for(const k of old)await caches.delete(k);
+ await self.clients.claim();
+ // Refresh older installed windows once. Sessions and all checked answers are saved locally.
+ if(!old.includes('atlas-math-v1.0.0'))return;
+ const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+ await Promise.all(windows.map(async w=>{
+   if(!w.url.startsWith(self.registration.scope))return;
+   try{await w.navigate(w.url)}catch{}
+ }))
 })()));
 self.addEventListener('fetch',e=>{
  const url=new URL(e.request.url);

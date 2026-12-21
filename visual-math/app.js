@@ -1,19 +1,20 @@
 'use strict';
 const $=s=>document.getElementById(s),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),DAY=86400000;
 const buttons=(l,key,c='outline',a='')=>'<button class="'+c+'" data-do="'+key+'" '+a+'>'+l+'</button>',go=(l,key)=>buttons(l,key,'primary'),ln=(l,k)=>buttons(l,k,'link'),bar=(x,n)=>'<div class="bar"><div style="width:'+100*x/(n||1)+'%"></div></div>',fmtN=n=>n.toLocaleString('en-US'),shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-const modes=['Picture → word','Word → picture','Meaning → word','Word → meaning','Solve with math','Compare columns'],tabs=['Practice','Word book','Review','Progress'],levelName=['Lower','Middle'];
+const modes=['Picture → word','Word → picture','Meaning → word','Word → meaning','Solve with math','Compare columns'],tabs=['Practice','Word book','Review','Progress'],levelName=['Lower','Middle','Upper'];
 let m=0,page='home',cache={},topic=-1,mode=-1,count=10,studyTopic=-1,studyMax=12,query='',db,bank,index,deck;
 const blank=()=>({stats:{},session:null,stars:[]});
 function warn(){ $('warn').innerHTML='<p class="note">Storage is unavailable. Keep this tab open and export a backup before leaving.</p>'}
-try{m=+(localStorage.getItem('atlasLevel')==='1')}catch{warn()}
+try{m=Number(localStorage.getItem('atlasLevel'));if(![0,1,2].includes(m))m=0}catch{warn()}
 function save(){cache[m]=db;try{localStorage.setItem('atlasLevel',''+m);localStorage.setItem('atlasV2-'+m,JSON.stringify(db))}catch{warn()}}
 function init(){
  try{db=cache[m]||JSON.parse(localStorage.getItem('atlasV2-'+m))||blank()}catch{db=cache[m]||blank();warn()}
- deck=cards.filter(o=>m||!o.mid);bank=[];
+ deck=cards.filter(o=>m>=o.mid);bank=[];
  for(let c of deck)for(let f=0;f<4;f++)bank.push({id:'w'+c.id+'.'+f,t:c.t,f,c});
- for(let t=0;t<13;t++)for(let j=0;j<6;j++)for(let k=0;k<24;k++)bank.push({id:'a'+t+'.'+j+'.'+k,t,f:4,j,k});
- if(m)for(let t=0;t<13;t++)for(let k=0;k<24;k++)bank.push({id:'q'+t+'.'+k,t,f:5,j:6,k});
- index=Object.fromEntries(bank.map(x=>[x.id,x]));save()
+ for(let t=0;t<13;t++)for(let j=0;j<(m===2?8:6);j++)for(let k=0;k<24;k++)bank.push({id:'a'+t+'.'+j+'.'+k,t,f:4,j,k});
+ if(m===2)for(let t=0;t<13;t++)for(let j=8;j<10;j++)for(let k=0;k<24;k++)bank.push({id:'u'+t+'.'+j+'.'+k,t,f:5,j,k});
+ if(m===1)for(let t=0;t<13;t++)for(let k=0;k<24;k++)bank.push({id:'q'+t+'.'+k,t,f:5,j:6,k});
+ index=Object.fromEntries(bank.map(x=>[x.id,x]));recordDates();save()
 }
 const rivals=[
  [[0,1,2,3],[4,7],[8,28,29],[9,10],[11,14],[15,16,17,30,31],[18,19],[20,21],[23,24,25],[26,27]],
@@ -26,6 +27,14 @@ const rivals=[
  [[4,5],[6,7],[8,9],[10,12,13,14,15],[16,17,18,19,20,21,22,23]],[[2,3,4],[5,6],[7,8]],[[0,1],[2,3],[4,5]]];
 const supplement=[[0,1,2,3,15,16,17],[15,16,17,18],[6,7],[8,9,10],[13,14],[13],[19,20],[1,4,6,9],[1,2],[10,11,12],[16,18,20,23],[9],[4,5]];
 function other(c){
+ if(c.mid===2){
+  let own=deck.filter(o=>o.mid===2&&o.t===c.t&&o!==c);
+  // Keep non-exclusive concepts off each other's picture choices.
+  if(c.t===6)own=own.filter(o=>Math.abs(c.i-o.i)!==3);
+  if(c.t===9)own=own.filter(o=>o.i+c.i!==201);
+  const extras=deck.filter(o=>o.mid===2&&Math.abs(c.t-o.t)>=4&&![2,5,9,10].includes(o.t));
+  return [...shuffle(own),...shuffle(extras)].slice(0,3)
+ }
  let group=rivals[c.t].find(a=>a.includes(c.i))||[],pool=deck.filter(x=>x.t===c.t&&x.id!==c.id&&group.includes(x.i));
  let exclude={'1.4':[3],'1.9':[10,11,12],'1.10':[12],'1.11':[12],'3.4':[3],'5.7':[6],'10.13':[14],'6.2':[1],'6.3':[1,2],'6.4':[1,2,3]};
  pool=pool.filter(x=>!exclude[c.id]?.includes(x.i));
@@ -34,6 +43,7 @@ function other(c){
  return [...shuffle(pool),...shuffle(near),...shuffle(far)].slice(0,3)
 }
 function build(z){
+ if(m===2&&z.f>=4)return upperQuestion(z);
  if(z.f===5)return compareMath(z.t,z.k);
  if(z.f===4){let a=useMath(m,z.t,z.j,z.k);return {...a,vals:shuffle(a.vals)}}
  let c=z.c,f=z.f,ans=c.id,vals=shuffle([c,...other(c)].map(o=>o.id));
@@ -56,23 +66,13 @@ function summary(){
 const samples=['0.15','1.15','2.2','3.3','4.1','5.1','6.8','7.31','8.4','9.13','10.16','11.2','12.5'];
 function home(){
  const s=db.session;
- show('<section class="hero">'+art+'<div class="label">ISEE · '+levelName[m]+' level</div><h1>'+(s?'Continue your set.':'See the math.')+'</h1><p>'+(s?s.title+' · '+(s.pos+Number(s.marked!==null))+' of '+s.ids.length+' answered':'Match words to pictures, read the clues and solve a problem. Start with a short mixed set.')+'</p><div class="ctrl">'+go(s?'Resume practice →':'Start 10 questions →',s?'resume':'quick')+buttons('Browse '+deck.length+' concepts','study')+'</div></section>'+summary()+'<div class="row"><h2>Build a practice set</h2><span class="status" id="size"></span></div><section class="ctrl config">'+picker('topic','Topic',topicsOpts,topic)+picker('mode','Question type',modeOpts.slice(0,m?7:6),mode)+picker('count','Set size',[5,10,15,20,30,50].map(n=>[n,n+' items']),count)+go('Start set','custom')+'</section><div class="row"><h2>Explore by topic</h2><small>Choose a topic for a focused set.</small></div><div class="grid">'+topics.map((x,i)=>{
+ show('<section class="hero">'+art+'<div class="label">ISEE · '+levelName[m]+' level</div><h1>'+(s?'Continue your set.':'See the math.')+'</h1><p>'+(s?s.title+' · '+(s.pos+Number(s.marked!==null))+' of '+s.ids.length+' answered':'Match words to pictures, read the clues and solve a problem. Smart sets keep mastered skills on a longer review schedule.')+'</p><div class="ctrl">'+go(s?'Resume practice →':'Start smart practice →',s?'resume':'quick')+buttons('Browse '+deck.length+' concepts','study')+'</div></section>'+summary()+'<div class="row"><h2>Build a practice set</h2><span class="status" id="size"></span></div><section class="ctrl config">'+picker('topic','Topic',topicsOpts,topic)+picker('mode','Question type',modeOpts.slice(0,m?7:6),mode)+picker('count','Set size',[5,10,15,20,30,50].map(n=>[n,n+' items']),count)+go('Smart set','custom')+buttons('Free practice','customfree')+'</section><div class="soft" style="margin:-10px 0 20px">Smart sets give one item per skill and skip skills that are resting. Free practice ignores the schedule.</div><div class="row"><h2>Explore by topic</h2><small>Choose a topic for a focused set.</small></div><div class="grid">'+topics.map((x,i)=>{
  let a=filter(i,-1),n=a.filter(seen).length;
  return buttons('<div class="row"><span class="label">'+String(i+1).padStart(2,'0')+'</span>'+ref[samples[i]].pic+'</div><h3>'+x+'</h3><small>'+deck.filter(o=>o.t===i).length+' concepts · '+n+' / '+a.length+' tried</small>'+bar(n,a.length),'topic:'+i,'tile')
- }).join('')+'</div><p class="pad soft">Independent practice based on your study topics. Each level includes 78 math drills with 24 data sets each, plus four ways to review every concept. Middle adds 312 column comparisons. Figures are schematic. Use labels and markings.</p>','home');update()
+ }).join('')+'</div><p class="pad soft">'+info()+'</p>','home');update()
 }
-function update(){topic=+$('topic').value;mode=+$('mode').value;count=+$('count').value;let n=filter(topic,mode).length;$('size').textContent=Math.min(count,n)+' of '+fmtN(n)+' available'}
+function update(){topic=+$('topic').value;mode=+$('mode').value;count=+$('count').value;let pool=filter(topic,mode);$('size').textContent=smartPick(pool,count).length+' ready · '+fmtN(pool.length)+' in bank'}
 
-function start(pool,n,title,review=false){
- if(!pool.length)return;
- if(db.session&&!confirm('Start a different set? All answers already checked will stay in your progress.'))return;
- let list=shuffle(pool);
- if(!review)list.sort((a,b)=>(due(b)?2:!seen(b)?1:0)-(due(a)?2:!seen(a)?1:0));
- let ids=[],taken=new Set(),take=o=>{ids.push(o.id);taken.add(o.c?.id||o.t+'-'+o.j)};
- if(!review)for(let o of list){if(ids.length>=n)break;if(!taken.has(o.c?.id||o.t+'-'+o.j))take(o)}
- for(let o of list){if(ids.length>=n)break;if(!ids.includes(o.id))take(o)}
- db.session={ids,pos:0,title,miss:[],ok:0,cur:null,marked:null};save();quiz()
-}
 function quiz(scroll=true){
  let s=db.session;if(!s)return home();let o=index[s.ids[s.pos]];
  if(!s.cur){s.cur=build(o);save()}
@@ -87,7 +87,7 @@ function answer(i){
  let id=s.ids[s.pos],st=db.stats[id]||{n:0,ok:0,miss:0,streak:0,due:0};s.marked=s.cur.vals[i];st.n++;
  if(s.marked===s.cur.ans){s.ok++;st.ok++;st.streak++;if(st.miss)st.due=Date.now()+DAY*([1,3,7,30][Math.min(3,st.streak-1)])}
  else{st.miss++;st.streak=0;st.due=Date.now();s.miss.push(id)}
- db.stats[id]=st;save();quiz(false)
+ st.last=Date.now();db.stats[id]=st;save();quiz(false)
 }
 function next(){
  let s=db.session;if(!s||s.marked===null)return;s.pos++;s.marked=null;s.cur=null;
@@ -102,20 +102,20 @@ function listing(){
  let list=found();$('list').innerHTML='<p class="pad">'+list.length+' matches</p><div class="sheet">'+list.slice(0,studyMax).map(c=>'<section class="paper study"><div class="label">'+topics[c.t]+'</div><div class="row"><h3>'+esc(c.word)+'</h3>'+ln('Listen','say:'+c.id)+'</div><div class="qfig">'+c.pic+'</div><p>'+esc(c.def)+'</p><div class="row"><small>'+bank.filter(o=>o.c===c&&seen(o)).length+' / 4 tried</small>'+ln('Practice 4 →','word:'+c.id)+'</div></section>').join('')+'</div>'+(list.length>studyMax?buttons('Show more','more'):'')
 }
 function progress(){
- show('<div class="label">'+levelName[m]+' level · stored on this device</div><h1>Progress</h1>'+summary()+'<section class="paper"><h2>By question type</h2>'+modes.slice(0,m?6:5).map((x,f)=>rowStat(filter(-1,f),x,'mode:'+f)).join('')+'</section><section class="paper pad"><h2>By topic</h2>'+topics.map((x,t)=>rowStat(filter(t,-1),x,'topic:'+t)).join('')+'</section>','progress')
+ show('<div class="label">'+levelName[m]+' level · stored on this device</div><h1>Progress</h1>'+summary()+skillPanel()+'<section class="paper pad"><h2>By question type</h2>'+modes.slice(0,m?6:5).map((x,f)=>rowStat(filter(-1,f),x,'mode:'+f)).join('')+'</section><section class="paper pad"><h2>By topic</h2>'+topics.map((x,t)=>rowStat(filter(t,-1),x,'topic:'+t)).join('')+'</section>','progress')
 }
 function rowStat(list,x,k){let n=list.filter(seen),sum=k=>n.reduce((v,o)=>v+stat(o)[k],0);return '<div class="item"><div><b>'+x+'</b><br><small>'+n.length+' / '+list.length+' tried · '+rate(sum('ok'),sum('n'))+' correct · '+list.filter(weak).length+' reviewing</small>'+bar(n.length,list.length)+'</div>'+ln('Practice →',k)+'</div>'}
 function review(){
  let a=bank.filter(weak),b=a.filter(due),c=db.stars.map(id=>index[id]),old=bank.filter(o=>stat(o)?.miss&&!weak(o));
  let rows=[...new Set([...b,...a,...c])];
- show('<div class="label">'+levelName[m]+' level · spaced practice</div><h1>Review</h1><p class="pad">A missed item is due now. After a correct retry, check it again in 1 day, then 3 days, then 7 days. Four correct retries retire the item. A miss restarts the cycle.</p><div class="ctrl pad">'+(b.length?go('Due now · '+b.length,'due'):'')+(a.length?buttons('All active · '+a.length,'active'):'')+(c.length?buttons('Saved · '+c.length,'saved'):'')+(old.length?buttons('Retired · '+old.length,'old'):'')+'</div><div class="paper pad"><h2>'+rows.length+' active or saved</h2>'+(rows.length?rows.map(o=>'<div class="item"><div><b>'+esc(o.c?.word||topics[o.t]+' · '+(o.j+1)+'-'+(o.k+1))+'</b><br><small>'+modes[o.f]+' · '+(stat(o)?.miss||0)+' missed'+(weak(o)?' · '+(due(o)?'Due now':'Due '+new Date(stat(o).due).toLocaleDateString())+' · '+stat(o).streak+'/4':'')+'</small></div>'+(db.stars.includes(o.id)?ln('Unsave','remove:'+o.id):'')+ln('Retry →','one:'+o.id)+'</div>').join(''):'<p>Missed and saved questions will appear here.</p><br>'+go('Start practice','quick'))+'</div>','review')
+ show('<div class="label">'+levelName[m]+' level · spaced practice</div><h1>Review</h1><p class="pad">A missed item is due now. After a correct retry, check it again in 1 day, then 3 days, then 7 days. Four correct retries retire the item. A miss restarts the cycle.</p><div class="ctrl pad">'+(b.length?go('Due now · '+b.length,'due'):'')+(a.length?buttons('All active · '+a.length,'active'):'')+(c.length?buttons('Saved · '+c.length,'saved'):'')+(old.length?buttons('Retired · '+old.length,'old'):'')+'</div><div class="paper pad"><h2>'+rows.length+' active or saved</h2>'+(rows.length?rows.map(o=>'<div class="item"><div><b>'+esc(o.c?.word||skillName(o)+' · '+(o.k+1))+'</b><br><small>'+modes[o.f]+' · '+(stat(o)?.miss||0)+' missed'+(weak(o)?' · '+(due(o)?'Due now':'Due '+new Date(stat(o).due).toLocaleDateString())+' · '+stat(o).streak+'/4':'')+'</small></div>'+(db.stars.includes(o.id)?ln('Unsave','remove:'+o.id):'')+ln('Retry →','one:'+o.id)+'</div>').join(''):'<p>Missed and saved questions will appear here.</p><br>'+go('Start practice','quick'))+'</div>','review')
 }
-function help(){show('<div class="paper stack qbox"><div class="label">Device guide</div><h1>Offline practice</h1><ol><li>Open this page in Safari while online. Use Share → Add to Home Screen.</li><li>Open Math Atlas from its new icon while online. Wait for “Offline ready” at the bottom.</li><li>Turn on Airplane Mode and reopen the icon to test it. Use the same icon for later practice.</li></ol><p>Progress stays in this browser or installed app on this device. Safari and the Home Screen app can have separate storage. Offline speech depends on installed English voices. Private browsing and clearing site data can remove progress.</p><h2>Backup · '+levelName[m]+'</h2><p>Export each level separately. Restoring a backup replaces this level’s local progress.</p><div class="ctrl">'+go('Export progress','export')+buttons('Restore backup','import')+'<input hidden id="file" type="file" accept=".json,application/json"></div><p id="msg" role="status"></p><h2>What’s included</h2><p>'+deck.length+' illustrated concepts × 4 question types, plus 13 topics × 6 problem patterns × 24 data sets. Middle adds 312 column comparisons. Related words share a card. The levels overlap. Some topics are enrichment. This independent study resource does not predict exam content or scores.</p>'+ln('← Practice home','home')+'</div>','help')}
+function help(){show('<div class="paper stack qbox"><div class="label">Device guide</div><h1>Offline practice</h1><ol><li>Open this page in Safari while online. Use Share → Add to Home Screen.</li><li>Open Math Atlas from its new icon while online. Wait for “Offline ready” at the bottom.</li><li>Turn on Airplane Mode and reopen the icon to test it. Use the same icon for later practice.</li></ol><p>Progress stays in this browser or installed app on this device. Safari and the Home Screen app can have separate storage. Offline speech depends on installed English voices. Private browsing and clearing site data can remove progress.</p><h2>Backup · '+levelName[m]+'</h2><p>Export each level separately. Restoring a backup replaces this level’s local progress.</p><div class="ctrl">'+go('Export progress','export')+buttons('Restore backup','import')+'<input hidden id="file" type="file" accept=".json,application/json"></div><p id="msg" role="status"></p><h2>What’s included</h2><p>'+info()+' Related words share a card. The levels overlap. Some topics are enrichment. This independent study resource does not predict exam content or scores.</p>'+ln('← Practice home','home')+'</div>','help')}
 function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({v:2,m,stats:db.stats,stars:db.stars})],{type:'application/json'}));a.download='Atlas-'+levelName[m]+'-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
 async function restore(file){
  if(!file)return;
  try{let a=JSON.parse(await file.text());if(a.v!==2||m!==a.m||!Array.isArray(a.stars)||a.stars.some(id=>typeof id!=='string'||!Object.hasOwn(index,id))||!a.stats||Object.getPrototypeOf(a.stats)!==Object.prototype||Object.entries(a.stats).some(([id,o])=>!Object.hasOwn(index,id)||!['n','ok','miss','streak','due'].every(k=>Number.isSafeInteger(o[k])&&o[k]>=0)||o.ok+o.miss!==o.n))throw Error('Invalid file');
- if(confirm('Replace '+levelName[m]+' progress and end any active set?')){db={...blank(),stats:a.stats,stars:a.stars};save();progress()}
+ if(confirm('Replace '+levelName[m]+' progress and end any active set?')){db={...blank(),stats:a.stats,stars:a.stars};recordDates();save();progress()}
  }catch{$('msg').textContent='Select a valid Math Atlas backup for this level.'}
 }
 document.addEventListener('change',e=>{let a=e.target;if(a.id==='studyTopic'){studyTopic=+a.value;studyMax=12;listing()}else if(a.id==='file')restore(a.files[0]);else if(a.tagName==='SELECT')update()});
@@ -130,7 +130,10 @@ document.addEventListener('click',e=>{
  case 'resume':return quiz();case 'quick':return start(bank,10,'Mixed practice');
  case 'topic':return start(filter(+v,-1),count,topics[v]);case 'mode':return start(filter(-1,+v),10,modes[v]);
  case 'custom':return start(filter(topic,mode),count,topics[topic]||modes[mode]||'Mixed practice');
- case 'word':return start(bank.filter(o=>o.c?.id===v),4,'Word practice');
+ case 'word':return start(bank.filter(o=>o.c?.id===v),4,'Word practice',true);
+ case 'customfree':return start(filter(topic,mode),count,'Free practice',true);
+ case 'free':return start(pausedPool,count,'Free practice',true);
+ case 'force':return start(bank.filter(o=>skillKey(o)===skillKey(index[v])),5,'Skill practice',true);
  case 'wordset':{let pool=found();if(!pool.length)return alert('No matching terms.');return start(bank.filter(o=>pool.includes(o.c)),10,'Word practice')}
  case 'answer':return answer(+v);case 'next':return next();
  case 'star':{let id=s.ids[s.pos];db.stars=db.stars.includes(id)?db.stars.filter(x=>x!==id):[...db.stars,id];save();a.textContent=db.stars.includes(id)?'★ Saved':'☆ Save';return}
@@ -144,15 +147,16 @@ document.addEventListener('click',e=>{
  case 'export':return backup();case 'import':return $('file').click()
  }
 });
-init();home();
+const upperNames=makeUpperNames();init();home();
 async function offline(){
  if(location.protocol==='file:'){$('status').textContent='Local copy · use a full browser';return}
  try{
  if(!('serviceWorker' in navigator))throw Error();
- const reg=await navigator.serviceWorker.register('./sw.js',{scope:'./'});
+ const reg=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!db.session&&navigator.serviceWorker.controller)location.reload();else $('status').textContent='Update installed · reopen after your set'});
  const ready=await navigator.serviceWorker.ready;
  if(ready.scope!==reg.scope){if(!reg.active){let worker=reg.installing||reg.waiting;await new Promise((resolve,reject)=>{if(!worker)return reject();worker.addEventListener('statechange',()=>{if(worker.state==='activated')resolve();if(worker.state==='redundant')reject()})})}}
- let check=async()=>{let names=await caches.keys();let name=names.find(k=>k.startsWith('atlas-math-v'));if(!name)throw Error();let c=await caches.open(name);for(let f of ['./','./index.html','./app.js','./cards.js','./math.js','./terms.js','./manifest.webmanifest','./atlas.png'])if(!await c.match(f))throw Error();$('status').textContent='✓ Offline ready · '+levelName[m]+' & '+levelName[1-m]};
+ let check=async()=>{let names=await caches.keys();let name=names.find(k=>k==='atlas-math-v2.0.0');if(!name)throw Error();let c=await caches.open(name);for(let f of ['./','./index.html','./app.js','./cards.js','./math.js','./terms.js','./upper.js','./adaptive.js','./manifest.webmanifest','./atlas.png'])if(!await c.match(f))throw Error();$('status').textContent='✓ Offline ready · '+'Lower, Middle & Upper'};
  await check()
  }catch{$('status').textContent='Offline setup incomplete · reopen online in Safari'}
 }
